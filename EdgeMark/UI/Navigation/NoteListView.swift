@@ -237,7 +237,16 @@ struct NoteListView: View {
                 noteStore: noteStore,
                 isTargeted: Binding(
                     get: { dropTargetFolder == folder.name },
-                    set: { dropTargetFolder = $0 ? folder.name : nil },
+                    // Only clear if THIS row is the current target — guards
+                    // against a stale exit(A) wiping a fresh enter(B) highlight
+                    // during a fast drag across adjacent rows.
+                    set: {
+                        if $0 {
+                            dropTargetFolder = folder.name
+                        } else if dropTargetFolder == folder.name {
+                            dropTargetFolder = nil
+                        }
+                    },
                 ),
             )
             .rowClick(

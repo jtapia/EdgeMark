@@ -1,6 +1,5 @@
 import AppKit
 import SwiftUI
-import UniformTypeIdentifiers
 
 /// Pasteboard type carrying a dragged note's id. Private so notes only drop
 /// onto EdgeMark folder targets, not arbitrary text/file drop zones.

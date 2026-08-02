@@ -192,7 +192,15 @@ private struct RowClickOverlay: NSViewRepresentable {
         private func trackForDrag(startingAt down: NSEvent, provider: () -> NSPasteboardWriting?) {
             let start = down.locationInWindow
             let threshold: CGFloat = 4
-            while let event = window?.nextEvent(matching: [.leftMouseDragged, .leftMouseUp]) {
+            // `.eventTracking` run-loop mode is the standard for a modal
+            // mouse-tracking loop — it keeps the app responsive and avoids
+            // starving other input while we classify click-vs-drag.
+            while let event = window?.nextEvent(
+                matching: [.leftMouseDragged, .leftMouseUp],
+                until: .distantFuture,
+                inMode: .eventTracking,
+                dequeue: true,
+            ) {
                 switch event.type {
                 case .leftMouseUp:
                     // No drag — treat as a normal single click.
