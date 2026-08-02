@@ -4,31 +4,41 @@ struct SettingsView: View {
     @Environment(L10n.self) var l10n
 
     var body: some View {
-        TabView {
-            GeneralSettingsTab()
-                .tabItem {
-                    Label(l10n["settings.tab.general"], systemImage: "gearshape")
-                }
+        ZStack {
+            // Full-window Liquid Glass base (macOS 26+) / translucent material
+            // fallback. Sits behind the TabView so the window reads as glass;
+            // `.windowGlassBackground` also clears the window's opaque background.
+            WindowGlassBackground(tint: AppSettings.shared.panelTint.color)
 
-            BehaviorSettingsTab()
-                .tabItem {
-                    Label(l10n["settings.tab.behavior"], systemImage: "macwindow.on.rectangle")
-                }
+            TabView {
+                GeneralSettingsTab()
+                    .tabItem {
+                        Label(l10n["settings.tab.general"], systemImage: "gearshape")
+                    }
 
-            TagsSettingsTab()
-                .tabItem {
-                    Label(l10n["settings.tab.tags"], systemImage: "tag")
-                }
+                BehaviorSettingsTab()
+                    .tabItem {
+                        Label(l10n["settings.tab.behavior"], systemImage: "macwindow.on.rectangle")
+                    }
 
-            KeyboardSettingsTab()
-                .tabItem {
-                    Label(l10n["settings.tab.keyboard"], systemImage: "keyboard")
-                }
+                TagsSettingsTab()
+                    .tabItem {
+                        Label(l10n["settings.tab.tags"], systemImage: "tag")
+                    }
 
-            AboutSettingsTab()
-                .tabItem {
-                    Label(l10n["settings.tab.about"], systemImage: "info.circle")
-                }
+                KeyboardSettingsTab()
+                    .tabItem {
+                        Label(l10n["settings.tab.keyboard"], systemImage: "keyboard")
+                    }
+
+                AboutSettingsTab()
+                    .tabItem {
+                        Label(l10n["settings.tab.about"], systemImage: "info.circle")
+                    }
+            }
+            // Let the glass base show through the TabView's own surface.
+            .scrollContentBackground(.hidden)
+            .background(FixedWindowTitle(title: l10n["settings.windowTitle"]))
         }
         .background(FixedWindowTitle(title: l10n["settings.windowTitle"]))
         .frame(width: 520, height: 420)

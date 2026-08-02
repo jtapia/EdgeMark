@@ -21,8 +21,12 @@ final class UpdateWindowController: NSWindowController {
             defer: false,
         )
         window.title = L10n.shared["updates.windowTitle"]
-        window.titlebarAppearsTransparent = false
-        window.backgroundColor = .windowBackgroundColor
+        // Transparent titlebar + clear background so the SwiftUI glass layer
+        // (WindowGlassBackground) reads through the whole window, titlebar
+        // included — matching the panel/peek Liquid Glass surfaces.
+        window.titlebarAppearsTransparent = true
+        window.isOpaque = false
+        window.backgroundColor = .clear
         window.level = .normal
         window.hasShadow = true
         window.center()

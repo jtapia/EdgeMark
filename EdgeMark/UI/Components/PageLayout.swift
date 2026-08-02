@@ -48,7 +48,38 @@ struct PageLayout<Header: View, Content: View>: View {
                             onSwipeForward: onContentSwipeLeft,
                         )
                     }
+            // Header card. Nemit-style: the glass is a full-bleed base layer in
+            // a ZStack (not a `.background` on the content), with the content
+            // transparent on top so the glass refracts across the whole card
+            // rather than reading as a flat frosted blur behind opaque content.
+            ZStack {
+                GlassCardBackground(tint: appSettings.panelTint.color, material: appSettings.panelStyle.material)
+                header
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 12)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .clipShape(RoundedRectangle(cornerRadius: 10))
+            .overlay {
+                if let onSwipeBack {
+                    SwipeDetectorView(onSwipeBack: onSwipeBack)
                 }
+            }
+
+            // Content card. Same structure — glass base, content on top.
+            ZStack {
+                GlassCardBackground(tint: appSettings.panelTint.color, material: appSettings.panelStyle.material)
+                content
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 10))
+            .overlay {
+                if onContentSwipeRight != nil || onContentSwipeLeft != nil {
+                    SwipeDetectorView(
+                        onSwipeBack: onContentSwipeRight,
+                        onSwipeForward: onContentSwipeLeft,
+                    )
+                }
+            }
         }
         .padding(.horizontal, 12)
         .padding(.top, 8)

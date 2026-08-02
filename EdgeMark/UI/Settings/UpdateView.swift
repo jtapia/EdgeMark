@@ -26,6 +26,7 @@ struct UpdateView: View {
         }
         .frame(width: 420)
         .fixedSize(horizontal: false, vertical: true)
+        .windowGlassBackground()
     }
 
     // MARK: - Update Available
