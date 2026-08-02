@@ -102,6 +102,8 @@
 
   "editor.copyNote": "Copy Note",
   "editor.deleteNote": "Delete Note",
+  "editor.previewOn": "Show live preview",
+  "editor.previewOff": "Hide live preview",
   "editor.modifiedAt": "Modified at {0}",
   "editor.createdAt": "Created at {0}",
   "editor.readOnly": "(read-only)",

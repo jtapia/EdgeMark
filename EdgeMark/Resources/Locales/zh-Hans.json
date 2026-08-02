@@ -102,6 +102,8 @@
 
   "editor.copyNote": "复制笔记",
   "editor.deleteNote": "删除笔记",
+  "editor.previewOn": "显示实时预览",
+  "editor.previewOff": "隐藏实时预览",
   "editor.modifiedAt": "修改于 {0}",
   "editor.createdAt": "创建于 {0}",
   "editor.readOnly": "（只读）",

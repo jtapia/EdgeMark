@@ -102,6 +102,8 @@
 
   "editor.copyNote": "नोट कॉपी करें",
   "editor.deleteNote": "नोट हटाएं",
+  "editor.previewOn": "लाइव प्रीव्यू दिखाएं",
+  "editor.previewOff": "लाइव प्रीव्यू छिपाएं",
   "editor.modifiedAt": "{0} पर बदला गया",
   "editor.createdAt": "{0} पर बनाया गया",
   "editor.readOnly": "(केवल पढ़ने के लिए)",
