@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>method</key>
+    <string>developer-id</string>
+    <key>teamID</key>
+    <string>BQJG2GL3QS</string>
+    <key>destination</key>
+    <string>export</string>
+    <!--
+      Manual signing pinned by certificate SHA-1. Two "Developer ID Application:
+      Eduardo Tapia (BQJG2GL3QS)" identities are in the keychain; selecting by
+      name lets xcodebuild pick the wrong one. EdgeMark has no entitlements that
+      require a provisioning profile, so none is referenced here.
+    -->
+    <key>signingStyle</key>
+    <string>manual</string>
+    <key>signingCertificate</key>
+    <string>41DF0DB8089FB04938EDA57F10ABCABB6A5E8385</string>
+</dict>
+</plist>

@@ -13,6 +13,10 @@ xcuserdata/
 *.dSYM.zip
 *.dSYM
 
+# Release artifacts (scripts/release.sh: xcarchive, .app export, .dmg)
+build/
+dsyms/
+
 ## Playgrounds
 timeline.xctimeline
 playground.xcworkspace
