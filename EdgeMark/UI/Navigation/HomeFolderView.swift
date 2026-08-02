@@ -20,6 +20,11 @@ struct HomeFolderView: View {
     @State private var showDeleteFolderConfirm = false
     /// Folder currently under a dragged note (drop-target highlight).
     @State private var dropTargetFolder: String?
+    /// True while a dragged note hovers the list surface (move-to-root target).
+    @State private var listDropTargeted = false
+    /// Row frames in the marquee coordinate space — used so list-level drops
+    /// defer to folder-row drop targets.
+    @State private var rowFrames: [NoteStore.SelectableID: CGRect] = [:]
 
     /// Picker mode: root rows are small-centered; flipped to true on pick so they
     /// grow to fill the content card before crossfading to the folder list.
@@ -99,8 +104,22 @@ struct HomeFolderView: View {
 
     /// Top-level folders sorted by current sort setting.
     private var sortedFolders: [Folder] {
-        let topLevel = noteStore.folders.filter(\.isTopLevel)
-        return noteStore.sortedFolders(topLevel, by: appSettings.sortBy, ascending: appSettings.sortAscending)
+        noteStore.sortedFolders(
+            noteStore.folders.filter(\.isTopLevel),
+            by: appSettings.sortBy,
+            ascending: appSettings.sortAscending,
+        )
+    }
+
+    /// Folder-row frames for list-level drop hit-testing (path → rect).
+    private var folderDropFrames: [String: CGRect] {
+        var frames: [String: CGRect] = [:]
+        for (id, rect) in rowFrames {
+            if case let .folder(path) = id {
+                frames[path] = rect
+            }
+        }
+        return frames
     }
 
     /// Flat row order used for ⇧-click range selection (folders first, then root notes).
@@ -350,6 +369,15 @@ struct HomeFolderView: View {
                     apply: { noteStore.selection = $0 },
                     onClick: { noteStore.clearSelection() },
                 )
+                .onPreferenceChange(RowFramesKey.self) { rowFrames = $0 }
+                // Single list overlay resolves folder-row vs root from geometry.
+                .noteListDropDestination(
+                    currentFolderPath: "",
+                    noteStore: noteStore,
+                    folderFrames: folderDropFrames,
+                    listTargeted: $listDropTargeted,
+                    folderTargeted: $dropTargetFolder,
+                )
             }
         }
         .focusable()
@@ -419,23 +447,8 @@ struct HomeFolderView: View {
                 isSelected: noteStore.isSelected(id),
                 dropTargeted: dropTargetFolder == folder.name,
             )
-            .noteDropDestination(
-                folderPath: folder.name,
-                noteStore: noteStore,
-                isTargeted: Binding(
-                    get: { dropTargetFolder == folder.name },
-                    // Only clear if THIS row is the current target — guards
-                    // against a stale exit(A) wiping a fresh enter(B) highlight
-                    // during a fast drag across adjacent rows.
-                    set: {
-                        if $0 {
-                            dropTargetFolder = folder.name
-                        } else if dropTargetFolder == folder.name {
-                            dropTargetFolder = nil
-                        }
-                    },
-                ),
-            )
+            // Drop targeting is owned by the list-level `noteListDropDestination`
+            // (geometry resolves folder row vs root). Keep row chrome only.
             .rowClick(
                 onSingle: { mods in
                     noteStore.handleSelectionClick(

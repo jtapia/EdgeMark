@@ -870,7 +870,11 @@ final class NoteStore {
     }
 
     func moveNote(_ note: Note, to folder: String) {
-        guard let index = notes.firstIndex(where: { $0.id == note.id }) else { return }
+        Log.storage.info("[DIAG] moveNote called — note '\(note.title, privacy: .public)' from '\(note.folder, privacy: .public)' to '\(folder, privacy: .public)'")
+        guard let index = notes.firstIndex(where: { $0.id == note.id }) else {
+            Log.storage.error("[DIAG] moveNote — note not found in store!")
+            return
+        }
         let actualFilename = notes[index].savedFilename ?? notes[index].filename
         if noteFilenameWouldCollide(actualFilename, in: folder, excluding: note.id) {
             pendingNoteMoveConflicts.append(PendingNoteMoveConflict(noteID: note.id, targetFolder: folder))

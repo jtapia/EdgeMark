@@ -235,11 +235,16 @@ private struct RowClickOverlay: NSViewRepresentable {
                        width: size.width, height: size.height),
                 contents: image,
             )
+            NoteDrag.isSessionActive = true
             beginDraggingSession(with: [dragItem], event: event, source: self)
         }
 
         func draggingSession(_: NSDraggingSession, sourceOperationMaskFor _: NSDraggingContext) -> NSDragOperation {
             .move
+        }
+
+        func draggingSession(_: NSDraggingSession, endedAt _: NSPoint, operation _: NSDragOperation) {
+            NoteDrag.isSessionActive = false
         }
     }
 }

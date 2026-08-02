@@ -19,6 +19,11 @@ struct NoteListView: View {
     @State private var dropTargetFolder: String?
     /// Whether a dragged note is hovering the back button (move-out target).
     @State private var backButtonTargeted = false
+    /// True while a dragged note hovers the list surface (move-into-current-folder).
+    @State private var listDropTargeted = false
+    /// Row frames in the marquee coordinate space — used so list-level drops
+    /// defer to folder-row drop targets.
+    @State private var rowFrames: [NoteStore.SelectableID: CGRect] = [:]
 
     /// Destination when dragging a note onto the back button: the current
     /// folder's parent ("" = root).
@@ -48,6 +53,22 @@ struct NoteListView: View {
             by: appSettings.sortBy,
             ascending: appSettings.sortAscending,
         )
+    }
+
+    /// Folder-row frames for list-level drop hit-testing (path → rect).
+    private var folderDropFrames: [String: CGRect] {
+        var frames: [String: CGRect] = [:]
+        for (id, rect) in rowFrames {
+            if case let .folder(path) = id {
+                frames[path] = rect
+            }
+        }
+        return frames
+    }
+
+    /// Path of the folder currently being viewed — list-surface drops land here.
+    private var currentFolderPath: String {
+        noteStore.selectedFolder?.name ?? ""
     }
 
     /// Flat row order used for ⇧-click range selection (folders first, then notes).
@@ -162,6 +183,15 @@ struct NoteListView: View {
                                 apply: { noteStore.selection = $0 },
                                 onClick: { noteStore.clearSelection() },
                             )
+                            .onPreferenceChange(RowFramesKey.self) { rowFrames = $0 }
+                            // Single list overlay resolves child-folder vs current folder.
+                            .noteListDropDestination(
+                                currentFolderPath: currentFolderPath,
+                                noteStore: noteStore,
+                                folderFrames: folderDropFrames,
+                                listTargeted: $listDropTargeted,
+                                folderTargeted: $dropTargetFolder,
+                            )
                         }
                     }
                     .opacity(isEmpty ? 0 : 1)
@@ -232,23 +262,7 @@ struct NoteListView: View {
                 isSelected: noteStore.isSelected(id),
                 dropTargeted: dropTargetFolder == folder.name,
             )
-            .noteDropDestination(
-                folderPath: folder.name,
-                noteStore: noteStore,
-                isTargeted: Binding(
-                    get: { dropTargetFolder == folder.name },
-                    // Only clear if THIS row is the current target — guards
-                    // against a stale exit(A) wiping a fresh enter(B) highlight
-                    // during a fast drag across adjacent rows.
-                    set: {
-                        if $0 {
-                            dropTargetFolder = folder.name
-                        } else if dropTargetFolder == folder.name {
-                            dropTargetFolder = nil
-                        }
-                    },
-                ),
-            )
+            // Drop targeting is owned by the list-level `noteListDropDestination`.
             .rowClick(
                 onSingle: { mods in
                     noteStore.handleSelectionClick(
