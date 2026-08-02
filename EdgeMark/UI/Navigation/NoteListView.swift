@@ -15,6 +15,8 @@ struct NoteListView: View {
     // Folder delete confirmation
     @State private var deletingFolderName: String?
     @State private var showDeleteFolderConfirm = false
+    /// Folder currently under a dragged note (drop-target highlight).
+    @State private var dropTargetFolder: String?
 
     private let iconWidth: CGFloat = 22
 
@@ -208,6 +210,15 @@ struct NoteListView: View {
                 iconWidth: iconWidth,
                 color: folder.color,
                 isSelected: noteStore.isSelected(id),
+                dropTargeted: dropTargetFolder == folder.name,
+            )
+            .noteDropDestination(
+                folderPath: folder.name,
+                noteStore: noteStore,
+                isTargeted: Binding(
+                    get: { dropTargetFolder == folder.name },
+                    set: { dropTargetFolder = $0 ? folder.name : nil },
+                ),
             )
             .rowClick(
                 onSingle: { mods in
@@ -266,6 +277,7 @@ struct NoteListView: View {
                     )
                 },
                 onDouble: { noteStore.openNote(note) },
+                dragItem: { NoteDrag.pasteboardItem(for: note) },
             )
             .reportRowFrame(id)
             .hoverableRow(id: id, content: .note(note))

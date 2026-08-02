@@ -108,10 +108,13 @@ private struct NSContextMenuOverlay: NSViewRepresentable {
 struct RowClickModifier: ViewModifier {
     let onSingle: (NSEvent.ModifierFlags) -> Void
     let onDouble: () -> Void
+    /// Optional pasteboard-writable drag payload. When set, dragging past a
+    /// small threshold starts an AppKit drag session instead of firing a click.
+    var dragItem: (() -> NSPasteboardWriting?)?
 
     func body(content: Content) -> some View {
         content.overlay {
-            RowClickOverlay(onSingle: onSingle, onDouble: onDouble)
+            RowClickOverlay(onSingle: onSingle, onDouble: onDouble, dragItem: dragItem)
         }
     }
 }
@@ -120,17 +123,21 @@ extension View {
     /// Attach an instant single/double click handler.
     /// Single click fires immediately on mouse-down with the active modifier flags.
     /// Double click fires when the second click arrives.
+    /// `dragItem`, when provided, makes the row draggable: a press-and-move past
+    /// threshold starts an AppKit drag carrying the returned pasteboard item.
     func rowClick(
         onSingle: @escaping (NSEvent.ModifierFlags) -> Void,
         onDouble: @escaping () -> Void,
+        dragItem: (() -> NSPasteboardWriting?)? = nil,
     ) -> some View {
-        modifier(RowClickModifier(onSingle: onSingle, onDouble: onDouble))
+        modifier(RowClickModifier(onSingle: onSingle, onDouble: onDouble, dragItem: dragItem))
     }
 }
 
 private struct RowClickOverlay: NSViewRepresentable {
     let onSingle: (NSEvent.ModifierFlags) -> Void
     let onDouble: () -> Void
+    var dragItem: (() -> NSPasteboardWriting?)?
 
     func makeNSView(context _: Context) -> RowClickCatcher {
         RowClickCatcher()
@@ -139,13 +146,19 @@ private struct RowClickOverlay: NSViewRepresentable {
     func updateNSView(_ nsView: RowClickCatcher, context _: Context) {
         nsView.onSingle = onSingle
         nsView.onDouble = onDouble
+        nsView.dragItem = dragItem
     }
 
     /// Transparent NSView that intercepts only left-mouse-down (so right-clicks,
     /// scrolls, hovers and drags continue to flow into SwiftUI as normal).
-    final class RowClickCatcher: NSView {
+    /// When `dragItem` is set, a press-and-move past threshold starts an AppKit
+    /// drag session instead of firing the click — the SwiftUI `.draggable`
+    /// modifier can't be used here because this catcher sits above the row and
+    /// consumes the mouse-down that would otherwise start a SwiftUI drag.
+    final class RowClickCatcher: NSView, NSDraggingSource {
         var onSingle: ((NSEvent.ModifierFlags) -> Void)?
         var onDouble: (() -> Void)?
+        var dragItem: (() -> NSPasteboardWriting?)?
 
         override func hitTest(_ point: NSPoint) -> NSView? {
             // Only intercept left-clicks; pass everything else through.
@@ -159,14 +172,66 @@ private struct RowClickOverlay: NSViewRepresentable {
         }
 
         override func mouseDown(with event: NSEvent) {
-            // clickCount is 1 for the first click and 2 for a quick second click.
-            // We fire each immediately — selection is harmless before a follow-up
-            // open, and openNote/navigate clear the selection anyway.
+            // A drag-capable row waits to see whether this is a click or a drag:
+            // track the mouse until it moves past threshold (→ drag) or releases
+            // (→ click). Non-draggable rows fire the click immediately as before.
+            if let dragItem, event.clickCount < 2 {
+                trackForDrag(startingAt: event, provider: dragItem)
+                return
+            }
             if event.clickCount >= 2 {
                 onDouble?()
             } else {
                 onSingle?(event.modifierFlags)
             }
+        }
+
+        /// Poll mouse-dragged/up until we can classify the gesture. Fires the
+        /// single-click on release-without-drag, or begins a drag session once
+        /// the pointer moves past a few points.
+        private func trackForDrag(startingAt down: NSEvent, provider: () -> NSPasteboardWriting?) {
+            let start = down.locationInWindow
+            let threshold: CGFloat = 4
+            while let event = window?.nextEvent(matching: [.leftMouseDragged, .leftMouseUp]) {
+                switch event.type {
+                case .leftMouseUp:
+                    // No drag — treat as a normal single click.
+                    onSingle?(down.modifierFlags)
+                    return
+                case .leftMouseDragged:
+                    let dx = event.locationInWindow.x - start.x
+                    let dy = event.locationInWindow.y - start.y
+                    if (dx * dx + dy * dy).squareRoot() >= threshold {
+                        beginDrag(with: event, provider: provider)
+                        return
+                    }
+                default:
+                    return
+                }
+            }
+        }
+
+        private func beginDrag(with event: NSEvent, provider: () -> NSPasteboardWriting?) {
+            guard let writing = provider() else { return }
+            let dragItem = NSDraggingItem(pasteboardWriter: writing)
+            // A small drag image so there's visible feedback under the cursor.
+            let size = NSSize(width: 160, height: 24)
+            let image = NSImage(size: size)
+            image.lockFocus()
+            NSColor.controlAccentColor.withAlphaComponent(0.25).setFill()
+            NSBezierPath(roundedRect: NSRect(origin: .zero, size: size), xRadius: 6, yRadius: 6).fill()
+            image.unlockFocus()
+            let origin = convert(event.locationInWindow, from: nil)
+            dragItem.setDraggingFrame(
+                NSRect(x: origin.x - size.width / 2, y: origin.y - size.height / 2,
+                       width: size.width, height: size.height),
+                contents: image,
+            )
+            beginDraggingSession(with: [dragItem], event: event, source: self)
+        }
+
+        func draggingSession(_: NSDraggingSession, sourceOperationMaskFor _: NSDraggingContext) -> NSDragOperation {
+            .move
         }
     }
 }

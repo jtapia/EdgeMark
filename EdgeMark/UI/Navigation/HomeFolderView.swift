@@ -18,6 +18,8 @@ struct HomeFolderView: View {
     // Folder delete confirmation
     @State private var deletingFolderName: String?
     @State private var showDeleteFolderConfirm = false
+    /// Folder currently under a dragged note (drop-target highlight).
+    @State private var dropTargetFolder: String?
 
     /// Picker mode: root rows are small-centered; flipped to true on pick so they
     /// grow to fill the content card before crossfading to the folder list.
@@ -217,8 +219,8 @@ struct HomeFolderView: View {
 
             // Title bar
             HStack {
-                Text(l10n["home.title"])
-                    .font(.title2.bold())
+//                Text(l10n["home.title"])
+//                    .font(.title2.bold())
 
                 Spacer()
 
@@ -415,6 +417,15 @@ struct HomeFolderView: View {
                 iconWidth: iconWidth,
                 color: folder.color,
                 isSelected: noteStore.isSelected(id),
+                dropTargeted: dropTargetFolder == folder.name,
+            )
+            .noteDropDestination(
+                folderPath: folder.name,
+                noteStore: noteStore,
+                isTargeted: Binding(
+                    get: { dropTargetFolder == folder.name },
+                    set: { dropTargetFolder = $0 ? folder.name : nil },
+                ),
             )
             .rowClick(
                 onSingle: { mods in
@@ -474,6 +485,7 @@ struct HomeFolderView: View {
                     )
                 },
                 onDouble: { noteStore.openNote(note) },
+                dragItem: { NoteDrag.pasteboardItem(for: note) },
             )
             .reportRowFrame(id)
             .hoverableRow(id: id, content: .note(note))
@@ -806,6 +818,8 @@ struct FolderRowView: View {
     let iconWidth: CGFloat
     var color: TagColor?
     var isSelected: Bool = false
+    /// Highlighted while a note is dragged over this folder (drop target).
+    var dropTargeted: Bool = false
 
     @State private var isHovered = false
 
@@ -858,6 +872,11 @@ struct FolderRowView: View {
     }
 
     private var rowBackground: Color {
+        if dropTargeted {
+            // Stronger accent wash so the drop target reads clearly under the
+            // dragged note.
+            return Color.accentColor.opacity(0.35)
+        }
         if isSelected {
             return Color.accentColor.opacity(isHovered ? 0.28 : 0.20)
         }
