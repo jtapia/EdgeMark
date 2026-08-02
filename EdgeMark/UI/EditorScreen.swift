@@ -8,6 +8,9 @@ struct EditorScreen: View {
     @State private var showDeleteConfirm = false
     @State private var pendingEditorReload: String? = nil
     @State private var isFindBarShowing = false
+    /// When true, the content pane shows a full read-only rendered preview.
+    /// Off = the normal editable note view.
+    @State private var showPreview = false
 
     private var backLabel: String {
         noteStore.selectedFolder?.name ?? l10n["common.home"]
@@ -24,28 +27,36 @@ struct EditorScreen: View {
             headerContent
         } content: {
             if let note = noteStore.selectedNote {
-                MarkdownEditorView(
-                    noteID: note.id,
-                    noteTitle: note.title,
-                    noteFolder: note.folder,
-                    initialContent: note.content,
-                    onContentChanged: { id, newContent in
-                        noteStore.updateContent(for: id, content: newContent)
-                    },
-                    pendingReload: $pendingEditorReload,
-                    showFindBar: $isFindBarShowing,
-                    onNavigateNext: { noteStore.navigateToNextNote(sortedBy: appSettings) },
-                    onNavigatePrevious: { noteStore.navigateToPreviousNote(sortedBy: appSettings) },
-                )
-                .onAppear {
-                    noteStore.onNeedEditorReload = { content in
-                        pendingEditorReload = content
+                if showPreview {
+                    // Full read-only rendered preview. Reuses the same
+                    // swift-markdown-engine as the editor so styling, code
+                    // highlighting, and LaTeX match exactly.
+                    ReadOnlyMarkdownView(content: note.content, noteFolder: note.folder)
+                        .id(note.id)
+                } else {
+                    MarkdownEditorView(
+                        noteID: note.id,
+                        noteTitle: note.title,
+                        noteFolder: note.folder,
+                        initialContent: note.content,
+                        onContentChanged: { id, newContent in
+                            noteStore.updateContent(for: id, content: newContent)
+                        },
+                        pendingReload: $pendingEditorReload,
+                        showFindBar: $isFindBarShowing,
+                        onNavigateNext: { noteStore.navigateToNextNote(sortedBy: appSettings) },
+                        onNavigatePrevious: { noteStore.navigateToPreviousNote(sortedBy: appSettings) },
+                    )
+                    .onAppear {
+                        noteStore.onNeedEditorReload = { content in
+                            pendingEditorReload = content
+                        }
                     }
-                }
-                .onChange(of: noteStore.pendingEditorFind) { _, pending in
-                    guard pending else { return }
-                    noteStore.pendingEditorFind = false
-                    isFindBarShowing = true
+                    .onChange(of: noteStore.pendingEditorFind) { _, pending in
+                        guard pending else { return }
+                        noteStore.pendingEditorFind = false
+                        isFindBarShowing = true
+                    }
                 }
             }
         }
@@ -106,6 +117,13 @@ struct EditorScreen: View {
                     }
 
                     Spacer()
+
+                    HeaderIconButton(
+                        systemName: showPreview ? "pencil" : "eye",
+                        help: showPreview ? l10n["editor.previewOff"] : l10n["editor.previewOn"],
+                    ) {
+                        showPreview.toggle()
+                    }
 
                     PinButton()
 

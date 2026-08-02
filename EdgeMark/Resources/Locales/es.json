@@ -102,6 +102,8 @@
 
   "editor.copyNote": "Copiar nota",
   "editor.deleteNote": "Eliminar nota",
+  "editor.previewOn": "Mostrar vista previa en vivo",
+  "editor.previewOff": "Ocultar vista previa en vivo",
   "editor.modifiedAt": "Modificada el {0}",
   "editor.createdAt": "Creada el {0}",
   "editor.readOnly": "(solo lectura)",
