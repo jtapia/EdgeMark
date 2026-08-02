@@ -17,6 +17,14 @@ struct NoteListView: View {
     @State private var showDeleteFolderConfirm = false
     /// Folder currently under a dragged note (drop-target highlight).
     @State private var dropTargetFolder: String?
+    /// Whether a dragged note is hovering the back button (move-out target).
+    @State private var backButtonTargeted = false
+
+    /// Destination when dragging a note onto the back button: the current
+    /// folder's parent ("" = root).
+    private var parentFolderPath: String {
+        noteStore.selectedFolder?.parentPath ?? ""
+    }
 
     private let iconWidth: CGFloat = 22
 
@@ -60,6 +68,18 @@ struct NoteListView: View {
                 ) {
                     navigateBack()
                 }
+                .background {
+                    // Highlight while a dragged note hovers, signalling "drop
+                    // here to move out to the parent folder".
+                    RoundedRectangle(cornerRadius: 6)
+                        .fill(Color.accentColor.opacity(backButtonTargeted ? 0.35 : 0))
+                }
+                .noteDropDestination(
+                    folderPath: parentFolderPath,
+                    noteStore: noteStore,
+                    isTargeted: $backButtonTargeted,
+                )
+                .help(backButtonTargeted ? l10n["dnd.moveOut"] : l10n["common.back"])
 
                 Spacer()
 
