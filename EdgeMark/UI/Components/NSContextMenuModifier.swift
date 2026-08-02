@@ -111,10 +111,24 @@ struct RowClickModifier: ViewModifier {
     /// Optional pasteboard-writable drag payload. When set, dragging past a
     /// small threshold starts an AppKit drag session instead of firing a click.
     var dragItem: (() -> NSPasteboardWriting?)?
+    /// Finder-style rename: when the row is already the sole selection, a
+    /// second single-click (after the double-click interval) calls this
+    /// instead of being swallowed as a no-op. Double-click cancels the pending
+    /// rename and still fires `onDouble`.
+    var onEditName: (() -> Void)?
+    /// Returns whether this row is currently the sole selected item — used to
+    /// decide whether a single-click should schedule `onEditName`.
+    var isSolelySelected: (() -> Bool)?
 
     func body(content: Content) -> some View {
         content.overlay {
-            RowClickOverlay(onSingle: onSingle, onDouble: onDouble, dragItem: dragItem)
+            RowClickOverlay(
+                onSingle: onSingle,
+                onDouble: onDouble,
+                dragItem: dragItem,
+                onEditName: onEditName,
+                isSolelySelected: isSolelySelected,
+            )
         }
     }
 }
@@ -125,12 +139,22 @@ extension View {
     /// Double click fires when the second click arrives.
     /// `dragItem`, when provided, makes the row draggable: a press-and-move past
     /// threshold starts an AppKit drag carrying the returned pasteboard item.
+    /// `onEditName` + `isSolelySelected` enable Finder-style delayed rename on
+    /// a second click of an already-selected row.
     func rowClick(
         onSingle: @escaping (NSEvent.ModifierFlags) -> Void,
         onDouble: @escaping () -> Void,
         dragItem: (() -> NSPasteboardWriting?)? = nil,
+        onEditName: (() -> Void)? = nil,
+        isSolelySelected: (() -> Bool)? = nil,
     ) -> some View {
-        modifier(RowClickModifier(onSingle: onSingle, onDouble: onDouble, dragItem: dragItem))
+        modifier(RowClickModifier(
+            onSingle: onSingle,
+            onDouble: onDouble,
+            dragItem: dragItem,
+            onEditName: onEditName,
+            isSolelySelected: isSolelySelected,
+        ))
     }
 }
 
@@ -138,6 +162,8 @@ private struct RowClickOverlay: NSViewRepresentable {
     let onSingle: (NSEvent.ModifierFlags) -> Void
     let onDouble: () -> Void
     var dragItem: (() -> NSPasteboardWriting?)?
+    var onEditName: (() -> Void)?
+    var isSolelySelected: (() -> Bool)?
 
     func makeNSView(context _: Context) -> RowClickCatcher {
         RowClickCatcher()
@@ -147,6 +173,8 @@ private struct RowClickOverlay: NSViewRepresentable {
         nsView.onSingle = onSingle
         nsView.onDouble = onDouble
         nsView.dragItem = dragItem
+        nsView.onEditName = onEditName
+        nsView.isSolelySelected = isSolelySelected
     }
 
     /// Transparent NSView that intercepts only left-mouse-down (so right-clicks,
@@ -159,6 +187,10 @@ private struct RowClickOverlay: NSViewRepresentable {
         var onSingle: ((NSEvent.ModifierFlags) -> Void)?
         var onDouble: (() -> Void)?
         var dragItem: (() -> NSPasteboardWriting?)?
+        var onEditName: (() -> Void)?
+        var isSolelySelected: (() -> Bool)?
+
+        private var pendingRenameWorkItem: DispatchWorkItem?
 
         override func hitTest(_ point: NSPoint) -> NSView? {
             // Only intercept left-clicks; pass everything else through.
@@ -172,18 +204,55 @@ private struct RowClickOverlay: NSViewRepresentable {
         }
 
         override func mouseDown(with event: NSEvent) {
+            if event.clickCount >= 2 {
+                cancelPendingRename()
+                onDouble?()
+                return
+            }
+
             // A drag-capable row waits to see whether this is a click or a drag:
             // track the mouse until it moves past threshold (→ drag) or releases
             // (→ click). Non-draggable rows fire the click immediately as before.
-            if let dragItem, event.clickCount < 2 {
+            if let dragItem {
                 trackForDrag(startingAt: event, provider: dragItem)
                 return
             }
-            if event.clickCount >= 2 {
-                onDouble?()
+            handleSingleClick(event)
+        }
+
+        private func handleSingleClick(_ event: NSEvent) {
+            // Snapshot before selection mutates — Finder only renames when the
+            // row was already the sole selection (second click, not first).
+            let wasSole = isSolelySelected?() ?? false
+            let mods = event.modifierFlags
+            let noMultiSelectMods = !mods.contains(.shift) && !mods.contains(.command)
+
+            onSingle?(mods)
+
+            if wasSole, noMultiSelectMods, onEditName != nil {
+                scheduleRename()
             } else {
-                onSingle?(event.modifierFlags)
+                cancelPendingRename()
             }
+        }
+
+        /// Delay past the system double-click interval so a real double-click
+        /// can cancel before rename begins.
+        private func scheduleRename() {
+            cancelPendingRename()
+            let work = DispatchWorkItem { [weak self] in
+                self?.onEditName?()
+            }
+            pendingRenameWorkItem = work
+            DispatchQueue.main.asyncAfter(
+                deadline: .now() + NSEvent.doubleClickInterval,
+                execute: work,
+            )
+        }
+
+        private func cancelPendingRename() {
+            pendingRenameWorkItem?.cancel()
+            pendingRenameWorkItem = nil
         }
 
         /// Poll mouse-dragged/up until we can classify the gesture. Fires the
@@ -204,12 +273,13 @@ private struct RowClickOverlay: NSViewRepresentable {
                 switch event.type {
                 case .leftMouseUp:
                     // No drag — treat as a normal single click.
-                    onSingle?(down.modifierFlags)
+                    handleSingleClick(down)
                     return
                 case .leftMouseDragged:
                     let dx = event.locationInWindow.x - start.x
                     let dy = event.locationInWindow.y - start.y
                     if (dx * dx + dy * dy).squareRoot() >= threshold {
+                        cancelPendingRename()
                         beginDrag(with: event, provider: provider)
                         return
                     }

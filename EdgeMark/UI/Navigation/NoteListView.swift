@@ -273,6 +273,8 @@ struct NoteListView: View {
                     )
                 },
                 onDouble: { noteStore.navigateToSubfolder(folder) },
+                onEditName: { startRenamingFolder(folder.name) },
+                isSolelySelected: { noteStore.selection == [id] },
             )
             .reportRowFrame(id)
             .hoverableRow(id: id, content: .folder(folder, noteStore.subfolders(of: folder), noteStore.recentNotes(in: folder)))
