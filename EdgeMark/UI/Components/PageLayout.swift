@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Shared two-section card layout used across all screens.
-/// Header and content are each wrapped in a rounded VisualEffectView card.
+/// Header and content are each wrapped in a rounded glass card.
 /// Pass `onSwipeBack` to enable two-finger trackpad right-swipe to go back on the header.
 struct PageLayout<Header: View, Content: View>: View {
     @Environment(AppSettings.self) private var appSettings
@@ -27,27 +27,6 @@ struct PageLayout<Header: View, Content: View>: View {
 
     var body: some View {
         VStack(spacing: 8) {
-            header
-                .padding(.horizontal, 16)
-                .padding(.vertical, 12)
-                .background { VisualEffectView(tint: appSettings.panelTint.color, material: appSettings.panelStyle.material) }
-                .clipShape(RoundedRectangle(cornerRadius: 10))
-                .overlay {
-                    if let onSwipeBack {
-                        SwipeDetectorView(onSwipeBack: onSwipeBack)
-                    }
-                }
-
-            content
-                .background { VisualEffectView(tint: appSettings.panelTint.color, material: appSettings.panelStyle.material) }
-                .clipShape(RoundedRectangle(cornerRadius: 10))
-                .overlay {
-                    if onContentSwipeRight != nil || onContentSwipeLeft != nil {
-                        SwipeDetectorView(
-                            onSwipeBack: onContentSwipeRight,
-                            onSwipeForward: onContentSwipeLeft,
-                        )
-                    }
             // Header card. Nemit-style: the glass is a full-bleed base layer in
             // a ZStack (not a `.background` on the content), with the content
             // transparent on top so the glass refracts across the whole card

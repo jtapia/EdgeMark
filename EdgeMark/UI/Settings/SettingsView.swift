@@ -40,7 +40,6 @@ struct SettingsView: View {
             .scrollContentBackground(.hidden)
             .background(FixedWindowTitle(title: l10n["settings.windowTitle"]))
         }
-        .background(FixedWindowTitle(title: l10n["settings.windowTitle"]))
         .frame(width: 520, height: 420)
     }
 }
