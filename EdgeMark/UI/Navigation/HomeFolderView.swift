@@ -178,6 +178,11 @@ struct HomeFolderView: View {
             noteRename.beginCreate(note: note)
             DispatchQueue.main.async { isNoteRenameFocused = true }
         }
+        .onChange(of: noteStore.pendingRenameFolder) { _, path in
+            guard let path, sortedFolders.contains(where: { $0.name == path }) else { return }
+            noteStore.pendingRenameFolder = nil
+            startRenamingFolder(path)
+        }
         .onChange(of: noteStore.pendingSearchOnHome) { _, pending in
             guard pending else { return }
             Log.navigation.debug("[HomeFolderView] consuming pendingSearchOnHome")
@@ -337,52 +342,72 @@ struct HomeFolderView: View {
 
     private var folderList: some View {
         GeometryReader { geo in
-            ScrollView {
-                VStack(spacing: 0) {
-                    ForEach(sortedFolders) { folder in
-                        folderRowWithContextMenu(folder: folder)
-                    }
-
-                    if folderRename.isCreating {
-                        inlineFolderEditor
-                    }
-
-                    if !rootNotes.isEmpty {
-                        if !sortedFolders.isEmpty || folderRename.isCreating {
-                            Divider()
-                                .padding(.horizontal, 16)
-                                .padding(.vertical, 4)
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(spacing: 0) {
+                        ForEach(sortedFolders) { folder in
+                            folderRowWithContextMenu(folder: folder)
+                                .id(NoteStore.SelectableID.folder(folder.name))
                         }
 
-                        ForEach(rootNotes) { note in
-                            noteRowWithContextMenu(note: note)
+                        if folderRename.isCreating {
+                            inlineFolderEditor
                         }
+
+                        if !rootNotes.isEmpty {
+                            if !sortedFolders.isEmpty || folderRename.isCreating {
+                                Divider()
+                                    .padding(.horizontal, 16)
+                                    .padding(.vertical, 4)
+                            }
+
+                            ForEach(rootNotes) { note in
+                                noteRowWithContextMenu(note: note)
+                                    .id(NoteStore.SelectableID.note(note.id))
+                            }
+                        }
+                    }
+                    .padding(.vertical, 10)
+                    .frame(maxWidth: .infinity, minHeight: geo.size.height, alignment: .top)
+                    // Animate row changes on a storage-root switch: old root's rows fade
+                    // out, new root's fade in — the panel chrome stays stable.
+                    .animation(.easeInOut(duration: 0.2), value: noteStore.rootSwitchToken)
+                    // Empty-area click clears selection; drag draws a marquee that selects
+                    // every row whose frame intersects the rectangle. Row clicks are claimed
+                    // by `.rowClick` first, so this overlay only sees empty-area input.
+                    .marqueeSelection(
+                        baseline: { noteStore.selection },
+                        apply: { noteStore.selection = $0 },
+                        onClick: { noteStore.clearSelection() },
+                    )
+                    // Finder-style right-click on empty space: create a folder /
+                    // note at the root. A background catcher so row-level menus
+                    // (which sit above) win on rows; this only fires on gaps.
+                    .nsContextMenuBackground {
+                        NoteListMenus.emptyAreaMenu(
+                            l10n: l10n,
+                            onNewFolder: { startCreatingFolder() },
+                            onNewNote: { createRootNote() },
+                        )
+                    }
+                    .onPreferenceChange(RowFramesKey.self) { rowFrames = $0 }
+                    // Single list overlay resolves folder-row vs root from geometry.
+                    .noteListDropDestination(
+                        currentFolderPath: "",
+                        noteStore: noteStore,
+                        folderFrames: folderDropFrames,
+                        listTargeted: $listDropTargeted,
+                        folderTargeted: $dropTargetFolder,
+                        reorderInsertY: $reorderInsertY,
+                    )
+                    .animation(nil, value: noteStore.folderOrderEpoch)
+                }
+                .onChange(of: noteStore.activeSelectionID) { _, id in
+                    guard let id else { return }
+                    withAnimation(.easeInOut(duration: 0.15)) {
+                        proxy.scrollTo(id, anchor: .center)
                     }
                 }
-                .padding(.vertical, 10)
-                .frame(maxWidth: .infinity, minHeight: geo.size.height, alignment: .top)
-                // Animate row changes on a storage-root switch: old root's rows fade
-                // out, new root's fade in — the panel chrome stays stable.
-                .animation(.easeInOut(duration: 0.2), value: noteStore.rootSwitchToken)
-                // Empty-area click clears selection; drag draws a marquee that selects
-                // every row whose frame intersects the rectangle. Row clicks are claimed
-                // by `.rowClick` first, so this overlay only sees empty-area input.
-                .marqueeSelection(
-                    baseline: { noteStore.selection },
-                    apply: { noteStore.selection = $0 },
-                    onClick: { noteStore.clearSelection() },
-                )
-                .onPreferenceChange(RowFramesKey.self) { rowFrames = $0 }
-                // Single list overlay resolves folder-row vs root from geometry.
-                .noteListDropDestination(
-                    currentFolderPath: "",
-                    noteStore: noteStore,
-                    folderFrames: folderDropFrames,
-                    listTargeted: $listDropTargeted,
-                    folderTargeted: $dropTargetFolder,
-                    reorderInsertY: $reorderInsertY,
-                )
-                .animation(nil, value: noteStore.folderOrderEpoch)
             }
         }
         .focusable()
@@ -486,6 +511,10 @@ struct HomeFolderView: View {
                     onDelete: {
                         deletingFolderName = folder.name
                         showDeleteFolderConfirm = true
+                    },
+                    onNewFolderInside: {
+                        noteStore.navigateToFolder(folder)
+                        DispatchQueue.main.async { noteStore.pendingNewFolder = true }
                     },
                 )
             }

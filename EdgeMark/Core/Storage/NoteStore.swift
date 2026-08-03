@@ -46,6 +46,13 @@ final class NoteStore {
     /// while `selectionAnchor` stays put. Equals anchor for non-extended selections.
     private var selectionExtensionEnd: SelectableID?
 
+    /// The row keyboard/mouse selection last landed on — the one a list view
+    /// should scroll into view. Mirrors `selectionExtensionEnd`; `nil` when the
+    /// selection is cleared.
+    var activeSelectionID: SelectableID? {
+        selectionExtensionEnd
+    }
+
     // MARK: - Navigation Direction
 
     enum NavigationDirection {
@@ -100,6 +107,9 @@ final class NoteStore {
     var pendingNewFolder = false
     /// Set by shortcut handler after creating a note to trigger inline rename in the list view.
     var pendingRenameNote: Note?
+    /// Full path of a just-created folder whose inline rename should open in the
+    /// visible list view (e.g. after "New Folder Inside" / "New Folder from Note").
+    var pendingRenameFolder: String?
     /// Set to true by the ⌘F shortcut handler when a note is open — consumed by EditorScreen
     /// to show the in-editor find bar.
     var pendingEditorFind: Bool = false
@@ -799,6 +809,29 @@ final class NoteStore {
         return true
     }
 
+    /// Jump the selection to the first (`toEnd == false`) or last row of the
+    /// active list. When `extending`, grows the range from the current anchor.
+    /// Returns true if consumed. Used by ⌘↑ / ⌘↓.
+    @discardableResult
+    func jumpSelection(toEnd: Bool, extending: Bool) -> Bool {
+        let order = keyboardNavOrder
+        guard let target = toEnd ? order.last : order.first else { return false }
+
+        if extending, let anchor = selectionAnchor ?? selectionExtensionEnd,
+           let a = order.firstIndex(of: anchor), let t = order.firstIndex(of: target)
+        {
+            let lo = min(a, t)
+            let hi = max(a, t)
+            selection = Set(order[lo ... hi])
+            selectionExtensionEnd = target
+        } else {
+            selection = [target]
+            selectionAnchor = target
+            selectionExtensionEnd = target
+        }
+        return true
+    }
+
     /// Activate the lone selected item: open the note, or navigate into the folder.
     /// No-op when the selection isn't a single item.
     @discardableResult
@@ -1275,6 +1308,35 @@ final class NoteStore {
         } catch {
             Log.storage.error("[NoteStore] createFolder failed — \(error)")
         }
+    }
+
+    /// A folder display-name that doesn't collide with existing children of
+    /// `parent`, starting from `base` ("New Folder", "New Folder 2", …).
+    func uniqueFolderName(base: String, in parent: String) -> String {
+        let siblings = Set(childFolders(of: parent).map { $0.displayName.lowercased() })
+        if !siblings.contains(base.lowercased()) {
+            return base
+        }
+        var counter = 2
+        while siblings.contains("\(base) \(counter)".lowercased()) {
+            counter += 1
+        }
+        return "\(base) \(counter)"
+    }
+
+    /// Create a new folder in the note's current parent, move the note into it,
+    /// and flag the folder for inline rename. Returns the new folder's full path.
+    @discardableResult
+    func createFolderFromNote(_ note: Note, baseName: String) -> String {
+        let parent = note.folder
+        let name = uniqueFolderName(base: baseName, in: parent)
+        let fullPath = parent.isEmpty ? name : "\(parent)/\(name)"
+        createFolder(named: name, in: parent)
+        // The folder is freshly created and empty, so the move can't hit a
+        // filename collision — it always completes synchronously here.
+        moveNote(note, to: fullPath)
+        pendingRenameFolder = fullPath
+        return fullPath
     }
 
     func renameFolder(_ oldName: String, to newName: String) {

@@ -188,13 +188,20 @@ final class SidePanelController: NSWindowController {
                 return event
             }
             let shift = event.modifierFlags.contains(.shift)
+            let command = event.modifierFlags.contains(.command)
             switch event.keyCode {
-            case 125: // ↓
-                guard noteStore.moveSelection(direction: 1, extending: shift) else { return event }
+            case 125: // ↓ — ⌘↓ jumps to the last row
+                let moved = command
+                    ? noteStore.jumpSelection(toEnd: true, extending: shift)
+                    : noteStore.moveSelection(direction: 1, extending: shift)
+                guard moved else { return event }
                 refreshPeekForSelection()
                 return nil
-            case 126: // ↑
-                guard noteStore.moveSelection(direction: -1, extending: shift) else { return event }
+            case 126: // ↑ — ⌘↑ jumps to the first row
+                let moved = command
+                    ? noteStore.jumpSelection(toEnd: false, extending: shift)
+                    : noteStore.moveSelection(direction: -1, extending: shift)
+                guard moved else { return event }
                 refreshPeekForSelection()
                 return nil
             case 36, 76: // Return / numpad Enter

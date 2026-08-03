@@ -45,10 +45,21 @@ private final class MenuDispatch: NSObject {
 /// Unlike SwiftUI's `.contextMenu`, NSMenu items reliably show SF Symbol icons on macOS.
 struct NSContextMenuModifier: ViewModifier {
     let menuBuilder: () -> NSMenu
+    /// When true, the catcher is placed *behind* the content (`.background`)
+    /// instead of on top. Used for empty-area menus so row-level `.nsContextMenu`
+    /// overlays, which sit above, claim right-clicks on rows first — only
+    /// clicks on the gaps between rows fall through to this catcher.
+    var behind: Bool = false
 
     func body(content: Content) -> some View {
-        content.overlay {
-            NSContextMenuOverlay(menuBuilder: menuBuilder)
+        if behind {
+            content.background {
+                NSContextMenuOverlay(menuBuilder: menuBuilder)
+            }
+        } else {
+            content.overlay {
+                NSContextMenuOverlay(menuBuilder: menuBuilder)
+            }
         }
     }
 }
@@ -57,6 +68,13 @@ extension View {
     /// Attach an NSMenu as the right-click context menu (icons render reliably).
     func nsContextMenu(_ menuBuilder: @escaping () -> NSMenu) -> some View {
         modifier(NSContextMenuModifier(menuBuilder: menuBuilder))
+    }
+
+    /// Attach an NSMenu as a *background* right-click menu — any row-level
+    /// `.nsContextMenu` overlays above this view win on their own bounds, so
+    /// this only fires on empty space between/around rows.
+    func nsContextMenuBackground(_ menuBuilder: @escaping () -> NSMenu) -> some View {
+        modifier(NSContextMenuModifier(menuBuilder: menuBuilder, behind: true))
     }
 }
 

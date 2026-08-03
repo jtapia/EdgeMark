@@ -4,6 +4,21 @@ import SwiftUI
 /// Shared NSMenu builders for note and folder context menus.
 /// Uses NSMenu instead of SwiftUI `.contextMenu` so SF Symbol icons render reliably on macOS.
 enum NoteListMenus {
+    // MARK: - Empty-Area Context Menu
+
+    /// Menu shown when right-clicking empty space in a list. Finder-style
+    /// "New Folder" / "New Note" that create inside the currently-viewed folder.
+    static func emptyAreaMenu(
+        l10n: L10n,
+        onNewFolder: @escaping () -> Void,
+        onNewNote: @escaping () -> Void,
+    ) -> NSMenu {
+        let menu = NSMenu()
+        menu.addActionItem(title: l10n["common.newFolder"], icon: "folder.badge.plus", action: onNewFolder)
+        menu.addActionItem(title: l10n["common.newNote"], icon: "square.and.pencil", action: onNewNote)
+        return menu
+    }
+
     // MARK: - Multi-Selection Context Menu
 
     /// Build an NSMenu shown when right-clicking on a multi-row selection.
@@ -162,6 +177,10 @@ enum NoteListMenus {
 
         menu.addActionItem(title: l10n["common.rename"], icon: "pencil", action: onRename)
 
+        menu.addActionItem(title: l10n["common.newFolderFromNote"], icon: "folder.badge.plus") {
+            noteStore.createFolderFromNote(note, baseName: l10n["common.newFolderName"])
+        }
+
         // Move To submenu
         if let moveSubmenu = noteMoveSubmenu(for: note, noteStore: noteStore, l10n: l10n) {
             let moveItem = NSMenuItem(title: l10n["common.moveTo"], action: nil, keyEquivalent: "")
@@ -285,10 +304,13 @@ enum NoteListMenus {
         l10n: L10n,
         onRename: @escaping () -> Void,
         onDelete: @escaping () -> Void,
+        onNewFolderInside: @escaping () -> Void,
     ) -> NSMenu {
         let menu = NSMenu()
 
         menu.addActionItem(title: l10n["common.rename"], icon: "pencil", action: onRename)
+
+        menu.addActionItem(title: l10n["common.newFolderInside"], icon: "folder.badge.plus", action: onNewFolderInside)
 
         // Move To submenu
         if let moveSubmenu = folderMoveSubmenu(for: folder, noteStore: noteStore, l10n: l10n) {
