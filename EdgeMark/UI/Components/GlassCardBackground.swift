@@ -36,7 +36,19 @@ struct GlassCardBackground: View {
                     .glassEffect(glass, in: .rect(cornerRadius: cornerRadius))
             }
         } else {
+            // Pre-Tahoe fallback. A bare `.behindWindow` material vanishes into
+            // a flat white rectangle when the region behind the window is bright
+            // (nothing to blur/tint). Layer a faint fill + hairline stroke on top
+            // so the card's edges and surface read as glass even over white.
             VisualEffectView(tint: tint, material: material)
+                .overlay {
+                    RoundedRectangle(cornerRadius: cornerRadius)
+                        .fill(.white.opacity(0.04))
+                }
+                .overlay {
+                    RoundedRectangle(cornerRadius: cornerRadius)
+                        .strokeBorder(.white.opacity(0.18), lineWidth: 1)
+                }
         }
     }
 

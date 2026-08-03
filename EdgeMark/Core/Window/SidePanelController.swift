@@ -132,6 +132,10 @@ final class SidePanelController: NSWindowController {
         }
         edgeDetector.startMonitoring()
 
+        // Drive the peek preview from row selection when hover-to-peek is off
+        // (click-to-preview). Follows selection; dismisses when it clears.
+        observeSelectionForClickPeek()
+
         // In Edge-toggle mode, a re-touch while shown is a dismiss — use the
         // (floored) toggle-dismiss delay instead of the show activation delay,
         // so a brush across the edge can't instantly kill the panel.
@@ -769,17 +773,56 @@ final class SidePanelController: NSWindowController {
     private func refreshPeekForSelection() {
         guard peekCoordinator.isKeyboardTriggered else { return }
         guard noteStore.selection.count == 1 else { return }
-        let item = noteStore.selection.first!
-        let content: PeekContent
+        guard let content = peekContent(for: noteStore.selection.first!) else { return }
+        peekCoordinator.updateForSelectionChange(content: content)
+    }
+
+    /// Self-re-registering observer of `noteStore.selection`. When hover-to-peek
+    /// is off, a single-selected row drives the preview (show / follow); an
+    /// empty or multi-row selection dismisses it. No-op while hover is on —
+    /// hover owns the preview then.
+    private func observeSelectionForClickPeek() {
+        withObservationTracking {
+            _ = noteStore.selection
+        } onChange: { [weak self] in
+            // `onChange` fires just before the value updates; hop to the next
+            // runloop tick so we read the new selection.
+            DispatchQueue.main.async {
+                self?.updateClickPeek()
+                self?.observeSelectionForClickPeek()
+            }
+        }
+    }
+
+    /// Drive the click-triggered preview from the current selection.
+    private func updateClickPeek() {
+        guard !AppSettings.shared.hoverPeekEnabled else { return }
+        guard isShown, noteStore.selectedNote == nil, !noteStore.showTrash else {
+            peekCoordinator.dismissNow()
+            return
+        }
+        guard noteStore.selection.count == 1,
+              let content = peekContent(for: noteStore.selection.first!)
+        else {
+            peekCoordinator.dismissNow()
+            return
+        }
+        guard let win = window else { return }
+        let panelFrame = win.convertToScreen(win.contentView?.bounds ?? win.frame)
+        peekCoordinator.clickPreview(content: content, panelFrame: panelFrame)
+    }
+
+    /// Build the peek payload for a selectable row, or `nil` if it no longer
+    /// resolves to a live folder / note.
+    private func peekContent(for item: NoteStore.SelectableID) -> PeekContent? {
         switch item {
         case let .folder(name):
-            guard let folder = noteStore.folders.first(where: { $0.name == name }) else { return }
-            content = .folder(folder, noteStore.subfolders(of: folder), noteStore.recentNotes(in: folder))
+            guard let folder = noteStore.folders.first(where: { $0.name == name }) else { return nil }
+            return .folder(folder, noteStore.subfolders(of: folder), noteStore.recentNotes(in: folder))
         case let .note(id):
-            guard let note = noteStore.notes.first(where: { $0.id == id }) else { return }
-            content = .note(note)
+            guard let note = noteStore.notes.first(where: { $0.id == id }) else { return nil }
+            return .note(note)
         }
-        peekCoordinator.updateForSelectionChange(content: content)
     }
 }
 

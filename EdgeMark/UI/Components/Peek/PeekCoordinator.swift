@@ -258,6 +258,37 @@ final class PeekCoordinator {
         )
     }
 
+    // MARK: - Click-triggered peek (hover disabled)
+
+    /// Show / follow the preview driven by the row selection when hover-to-peek
+    /// is off. Unlike `triggerPeek` this is not gated by the Space shortcut and
+    /// does not toggle off on re-selection — the preview tracks whatever single
+    /// row is selected and is dismissed by `dismissNow()` when selection clears.
+    func clickPreview(content: PeekContent, panelFrame: NSRect) {
+        guard !suppressPeek else { return }
+
+        cancelDismiss()
+        pendingShowWorkItem?.cancel()
+        pendingShowWorkItem = nil
+        self.panelFrame = panelFrame
+        scheduledID = content.id
+        // Reuse the keyboard-triggered flag so `updateForSelectionChange` keeps
+        // the preview in sync with subsequent arrow-key navigation too.
+        isKeyboardTriggered = true
+
+        let side = PanelSettings.shared.edgeSide
+        let screen = NSScreen.main ?? NSScreen.screens.first!
+        let tint = AppSettings.shared.panelTint.color
+        controller.show(
+            content: content,
+            anchorRow: panelFrame,
+            panelFrame: panelFrame,
+            side: side,
+            screen: screen,
+            tint: tint,
+        )
+    }
+
     /// Update the preview content when the selection changes via keyboard
     /// (arrow keys). Only acts if the current preview was keyboard-triggered;
     /// hover-driven previews update via `mouseEntered` on the new row.
