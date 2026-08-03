@@ -35,11 +35,13 @@ struct ContentFooterBar: View {
             case .name: #selector(AppDelegate.setSortByName)
             case .dateModified: #selector(AppDelegate.setSortByDateModified)
             case .dateCreated: #selector(AppDelegate.setSortByDateCreated)
+            case .manual: #selector(AppDelegate.setSortByManual)
             }
             let iconName = switch option {
             case .name: "textformat"
             case .dateModified: "clock"
             case .dateCreated: "calendar"
+            case .manual: "line.3.horizontal"
             }
             let item = NSMenuItem(title: option.displayName(l10n), action: action, keyEquivalent: "")
             item.image = NSImage(systemSymbolName: iconName, accessibilityDescription: nil)
@@ -60,6 +62,8 @@ struct ContentFooterBar: View {
             accessibilityDescription: nil,
         )
         dirItem.target = delegate
+        // Direction is meaningless for manual order.
+        dirItem.isEnabled = settings.sortBy != .manual
         menu.addItem(dirItem)
 
         popUpMenu(menu)

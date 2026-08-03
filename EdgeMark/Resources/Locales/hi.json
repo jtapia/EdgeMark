@@ -66,6 +66,7 @@
   "sort.name": "नाम",
   "sort.dateModified": "बदलने की तारीख",
   "sort.dateCreated": "बनाने की तारीख",
+  "sort.manual": "मैन्युअल",
   "sort.ascending": "A से Z",
   "sort.descending": "Z से A",
   "sort.help": "सॉर्ट करें",

@@ -66,6 +66,7 @@
   "sort.name": "名称",
   "sort.dateModified": "修改日期",
   "sort.dateCreated": "创建日期",
+  "sort.manual": "手动",
   "sort.ascending": "升序",
   "sort.descending": "降序",
   "sort.help": "排序",

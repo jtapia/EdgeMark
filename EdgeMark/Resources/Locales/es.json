@@ -66,6 +66,7 @@
   "sort.name": "Nombre",
   "sort.dateModified": "Fecha de modificación",
   "sort.dateCreated": "Fecha de creación",
+  "sort.manual": "Manual",
   "sort.ascending": "Ascendente",
   "sort.descending": "Descendente",
   "sort.help": "Ordenar",

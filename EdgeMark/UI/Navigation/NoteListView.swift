@@ -21,6 +21,8 @@ struct NoteListView: View {
     @State private var backButtonTargeted = false
     /// True while a dragged note hovers the list surface (move-into-current-folder).
     @State private var listDropTargeted = false
+    /// Y position of the folder-reorder insertion line (nil when inactive).
+    @State private var reorderInsertY: CGFloat?
     /// Row frames in the marquee coordinate space — used so list-level drops
     /// defer to folder-row drop targets.
     @State private var rowFrames: [NoteStore.SelectableID: CGRect] = [:]
@@ -47,6 +49,7 @@ struct NoteListView: View {
     }
 
     private var childFolders: [Folder] {
+        _ = noteStore.folderOrderEpoch
         guard let parent = noteStore.selectedFolder?.name else { return [] }
         return noteStore.sortedFolders(
             noteStore.childFolders(of: parent),
@@ -191,7 +194,9 @@ struct NoteListView: View {
                                 folderFrames: folderDropFrames,
                                 listTargeted: $listDropTargeted,
                                 folderTargeted: $dropTargetFolder,
+                                reorderInsertY: $reorderInsertY,
                             )
+                            .animation(nil, value: noteStore.folderOrderEpoch)
                         }
                     }
                     .opacity(isEmpty ? 0 : 1)
@@ -273,6 +278,7 @@ struct NoteListView: View {
                     )
                 },
                 onDouble: { noteStore.navigateToSubfolder(folder) },
+                dragItem: { NoteDrag.pasteboardItem(forFolderPath: folder.name) },
                 onEditName: { startRenamingFolder(folder.name) },
                 isSolelySelected: { noteStore.selection == [id] },
             )

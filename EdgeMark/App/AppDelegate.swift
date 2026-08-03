@@ -437,6 +437,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         panelController?.appSettings.sortBy = .dateCreated
     }
 
+    @objc func setSortByManual() {
+        panelController?.appSettings.sortBy = .manual
+    }
+
     @objc func toggleSortDirection() {
         panelController?.appSettings.sortAscending.toggle()
     }

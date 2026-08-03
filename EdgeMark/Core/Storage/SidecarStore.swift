@@ -34,6 +34,8 @@ final class SidecarStore {
         var notes: [String: NoteEntry] = [:] // UUID string → NoteEntry
         var trash: [String: TrashEntry] = [:] // UUID string → TrashEntry
         var folders: [String: FolderEntry] = [:] // folder path → FolderEntry
+        /// Manual sibling order: parent folder path (`""` = root) → ordered child paths.
+        var folderOrder: [String: [String]] = [:]
 
         init() {}
 
@@ -43,10 +45,11 @@ final class SidecarStore {
             notes = try c.decodeIfPresent([String: NoteEntry].self, forKey: .notes) ?? [:]
             trash = try c.decodeIfPresent([String: TrashEntry].self, forKey: .trash) ?? [:]
             folders = try c.decodeIfPresent([String: FolderEntry].self, forKey: .folders) ?? [:]
+            folderOrder = try c.decodeIfPresent([String: [String]].self, forKey: .folderOrder) ?? [:]
         }
 
         private enum CodingKeys: String, CodingKey {
-            case version, notes, trash, folders
+            case version, notes, trash, folders, folderOrder
         }
     }
 
@@ -171,6 +174,74 @@ final class SidecarStore {
         for key in Array(data.folders.keys) where key == path || key.hasPrefix(prefix) {
             data.folders.removeValue(forKey: key)
         }
+        removeFolderFromOrder(path: path)
+    }
+
+    // MARK: - Folder order (manual sort)
+
+    /// Ordered sibling paths for `parent` (`""` = vault root). Missing key → empty.
+    func folderOrder(forParent parent: String) -> [String] {
+        data.folderOrder[parent] ?? []
+    }
+
+    func setFolderOrder(_ order: [String], forParent parent: String) {
+        if order.isEmpty {
+            data.folderOrder.removeValue(forKey: parent)
+        } else {
+            data.folderOrder[parent] = order
+        }
+    }
+
+    /// Drop a folder path from every order list and remove its own child-order key.
+    func removeFolderFromOrder(path: String) {
+        let prefix = path + "/"
+        for (parent, order) in data.folderOrder {
+            let filtered = order.filter { $0 != path && !$0.hasPrefix(prefix) }
+            if filtered.isEmpty {
+                data.folderOrder.removeValue(forKey: parent)
+            } else {
+                data.folderOrder[parent] = filtered
+            }
+        }
+        data.folderOrder.removeValue(forKey: path)
+        // Nested order keys under this folder
+        for key in Array(data.folderOrder.keys) where key.hasPrefix(prefix) {
+            data.folderOrder.removeValue(forKey: key)
+        }
+    }
+
+    /// Keep order lists consistent after a folder rename / move.
+    func renameFolderOrder(from oldPath: String, to newPath: String) {
+        guard oldPath != newPath else { return }
+        let oldPrefix = oldPath + "/"
+        let newPrefix = newPath + "/"
+
+        // Rewrite order *values* (paths listed under any parent).
+        for (parent, order) in data.folderOrder {
+            data.folderOrder[parent] = order.map { path in
+                if path == oldPath {
+                    return newPath
+                }
+                if path.hasPrefix(oldPrefix) {
+                    return newPrefix + String(path.dropFirst(oldPrefix.count))
+                }
+                return path
+            }
+        }
+
+        // Rewrite order *keys* (parent path for a child list).
+        var rewritten: [String: [String]] = [:]
+        for (parent, order) in data.folderOrder {
+            let newKey: String = if parent == oldPath {
+                newPath
+            } else if parent.hasPrefix(oldPrefix) {
+                newPrefix + String(parent.dropFirst(oldPrefix.count))
+            } else {
+                parent
+            }
+            rewritten[newKey] = order
+        }
+        data.folderOrder = rewritten
     }
 
     // MARK: - Private

@@ -2,10 +2,11 @@ import AppKit
 import OSLog
 import SwiftUI
 
-/// Pasteboard type carrying a dragged note's id. Private so notes only drop
-/// onto EdgeMark folder targets, not arbitrary text/file drop zones.
+/// Pasteboard types for in-app note / folder drags. Private so drops only land
+/// on EdgeMark targets, not arbitrary text/file drop zones.
 extension NSPasteboard.PasteboardType {
     static let edgeMarkNote = NSPasteboard.PasteboardType("com.kaifan11.EdgeMark.note")
+    static let edgeMarkFolder = NSPasteboard.PasteboardType("com.kaifan11.EdgeMark.folder")
 }
 
 enum NoteDrag {
@@ -17,9 +18,16 @@ enum NoteDrag {
         return item
     }
 
-    /// Set while an EdgeMark note drag session is in progress. Drop overlays
-    /// only claim `hitTest` while this is true, so they stay click-through
-    /// the rest of the time but are still found as AppKit drag destinations.
+    /// Pasteboard writer for a dragged folder — carries the folder's full path.
+    static func pasteboardItem(forFolderPath path: String) -> NSPasteboardWriting {
+        let item = NSPasteboardItem()
+        item.setString(path, forType: .edgeMarkFolder)
+        return item
+    }
+
+    /// Set while an EdgeMark note/folder drag session is in progress. Drop
+    /// overlays only claim `hitTest` while this is true, so they stay
+    /// click-through the rest of the time but are still found as destinations.
     static var isSessionActive = false
 
     /// Shared move used by every note drop target.
@@ -46,6 +54,10 @@ enum NoteDrag {
               let note = noteStore?.notes.first(where: { $0.id == id })
         else { return false }
         return note.folder != folderPath
+    }
+
+    static func draggedFolderPath(from sender: NSDraggingInfo) -> String? {
+        sender.draggingPasteboard.string(forType: .edgeMarkFolder)
     }
 }
 
@@ -76,18 +88,19 @@ extension View {
         }
     }
 
-    /// List-surface drop target that resolves the destination from geometry:
-    /// hovering a folder row → that folder; otherwise → `currentFolderPath`
-    /// (root `""` on home, the open folder inside `NoteListView`).
+    /// List-surface drop target:
+    /// - **Note drag:** folder row → that folder; otherwise → `currentFolderPath`
+    /// - **Folder drag:** insert before/after sibling rows (manual reorder)
     ///
-    /// A single overlay owns the drag so it can't steal hits from sibling
-    /// folder-row overlays. `folderFrames` must be in the marquee top-left space.
+    /// `folderFrames` must be in the marquee top-left space. `reorderInsertY`
+    /// drives the horizontal insertion-line indicator while reordering.
     func noteListDropDestination(
         currentFolderPath: String,
         noteStore: NoteStore,
         folderFrames: [String: CGRect],
         listTargeted: Binding<Bool>,
         folderTargeted: Binding<String?>,
+        reorderInsertY: Binding<CGFloat?>,
     ) -> some View {
         overlay {
             ListDropOverlay(
@@ -96,11 +109,33 @@ extension View {
                 folderFrames: folderFrames,
                 listTargeted: listTargeted,
                 folderTargeted: folderTargeted,
+                reorderInsertY: reorderInsertY,
             )
         }
         .overlay {
             ListDropHighlight(isTargeted: listTargeted)
         }
+        .overlay {
+            ReorderInsertLine(y: reorderInsertY)
+        }
+    }
+}
+
+/// Horizontal insertion line while reordering folders.
+private struct ReorderInsertLine: View {
+    @Binding var y: CGFloat?
+
+    var body: some View {
+        GeometryReader { _ in
+            if let y {
+                Rectangle()
+                    .fill(Color.accentColor)
+                    .frame(height: 2)
+                    .padding(.horizontal, 12)
+                    .offset(y: y - 1)
+            }
+        }
+        .allowsHitTesting(false)
     }
 }
 
@@ -193,10 +228,11 @@ private struct ListDropOverlay: NSViewRepresentable {
     var folderFrames: [String: CGRect]
     @Binding var listTargeted: Bool
     @Binding var folderTargeted: String?
+    @Binding var reorderInsertY: CGFloat?
 
     func makeNSView(context _: Context) -> ListDropView {
         let view = ListDropView()
-        view.registerForDraggedTypes([.edgeMarkNote])
+        view.registerForDraggedTypes([.edgeMarkNote, .edgeMarkFolder])
         return view
     }
 
@@ -206,6 +242,7 @@ private struct ListDropOverlay: NSViewRepresentable {
         view.folderFrames = folderFrames
         view.onListTargetChange = { listTargeted = $0 }
         view.onFolderTargetChange = { folderTargeted = $0 }
+        view.onReorderInsertYChange = { reorderInsertY = $0 }
     }
 
     final class ListDropView: NSView {
@@ -214,6 +251,7 @@ private struct ListDropOverlay: NSViewRepresentable {
         var folderFrames: [String: CGRect] = [:]
         var onListTargetChange: ((Bool) -> Void)?
         var onFolderTargetChange: ((String?) -> Void)?
+        var onReorderInsertYChange: ((CGFloat?) -> Void)?
 
         /// Match SwiftUI / marquee top-left coordinates for frame comparison.
         override var isFlipped: Bool {
@@ -243,20 +281,48 @@ private struct ListDropOverlay: NSViewRepresentable {
         }
 
         override func prepareForDragOperation(_ sender: NSDraggingInfo) -> Bool {
-            let path = resolvedPath(for: sender)
+            if NoteDrag.draggedFolderPath(from: sender) != nil {
+                return resolveFolderReorder(sender) != nil
+            }
+            let path = resolvedNotePath(for: sender)
             return NoteDrag.canAccept(sender, into: path, noteStore: noteStore)
         }
 
         override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
-            let path = resolvedPath(for: sender)
-            Log.storage.info("[DIAG] list drop performDragOperation → '\(path, privacy: .public)'")
-            clearTargets()
+            defer { clearTargets() }
             guard let noteStore else { return false }
+
+            if let dragged = NoteDrag.draggedFolderPath(from: sender),
+               let target = resolveFolderReorder(sender)
+            {
+                noteStore.reorderFolder(dragged, before: target.beforePath)
+                return true
+            }
+
+            let path = resolvedNotePath(for: sender)
+            Log.storage.info("[DIAG] list drop performDragOperation → '\(path, privacy: .public)'")
             return NoteDrag.performMove(from: sender, to: path, noteStore: noteStore)
         }
 
         private func updateTarget(_ sender: NSDraggingInfo) -> NSDragOperation {
-            let path = resolvedPath(for: sender)
+            if let dragged = NoteDrag.draggedFolderPath(from: sender) {
+                onListTargetChange?(false)
+                onFolderTargetChange?(nil)
+                guard let target = resolveFolderReorder(sender) else {
+                    onReorderInsertYChange?(nil)
+                    return []
+                }
+                // Reject dropping onto yourself with no position change.
+                if target.beforePath == dragged {
+                    onReorderInsertYChange?(nil)
+                    return []
+                }
+                onReorderInsertYChange?(target.lineY)
+                return .move
+            }
+
+            onReorderInsertYChange?(nil)
+            let path = resolvedNotePath(for: sender)
             let ok = NoteDrag.canAccept(sender, into: path, noteStore: noteStore)
             if ok, let folder = folderUnderCursor(sender) {
                 onListTargetChange?(false)
@@ -267,17 +333,16 @@ private struct ListDropOverlay: NSViewRepresentable {
             } else {
                 clearTargets()
             }
-            Log.storage.info("[DIAG] list drop update path='\(path, privacy: .public)' accept=\(ok)")
             return ok ? .move : []
         }
 
         private func clearTargets() {
             onListTargetChange?(false)
             onFolderTargetChange?(nil)
+            onReorderInsertYChange?(nil)
         }
 
-        /// Folder row under the cursor, or `currentFolderPath` for empty/note areas.
-        private func resolvedPath(for sender: NSDraggingInfo) -> String {
+        private func resolvedNotePath(for sender: NSDraggingInfo) -> String {
             folderUnderCursor(sender) ?? currentFolderPath
         }
 
@@ -287,6 +352,40 @@ private struct ListDropOverlay: NSViewRepresentable {
                 return path
             }
             return nil
+        }
+
+        private struct ReorderTarget {
+            /// Insert before this sibling; `nil` = append at end.
+            var beforePath: String?
+            var lineY: CGFloat
+        }
+
+        /// Compute insert-before sibling (or nil = end) from cursor Y among folder frames.
+        private func resolveFolderReorder(_ sender: NSDraggingInfo) -> ReorderTarget? {
+            guard let dragged = NoteDrag.draggedFolderPath(from: sender) else { return nil }
+            let parent = folderParent(dragged)
+            // Only sibling frames in the current list (same parent as dragged).
+            let siblings = folderFrames.filter { folderParent($0.key) == parent }
+            guard !siblings.isEmpty else { return nil }
+
+            let local = convert(sender.draggingLocation, from: nil)
+            let sorted = siblings.sorted { $0.value.minY < $1.value.minY }
+
+            for (path, frame) in sorted where path != dragged {
+                if local.y < frame.midY {
+                    return ReorderTarget(beforePath: path, lineY: frame.minY)
+                }
+            }
+            // Past the last sibling (or only over self) → append.
+            if let last = sorted.last {
+                return ReorderTarget(beforePath: nil, lineY: last.value.maxY)
+            }
+            return nil
+        }
+
+        private func folderParent(_ path: String) -> String {
+            let parent = (path as NSString).deletingLastPathComponent
+            return parent == "." ? "" : parent
         }
     }
 }

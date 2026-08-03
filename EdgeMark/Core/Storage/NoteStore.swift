@@ -24,6 +24,9 @@ final class NoteStore {
     /// chrome (card, header) stays stable — content fades, not the panel.
     var rootSwitchToken: Int = 0
 
+    /// Bumped when manual folder order changes so list views refresh.
+    var folderOrderEpoch: Int = 0
+
     // MARK: - List Selection (multi-select)
 
     /// Identity for a row in the note list. Notes use UUID; folders use path.
@@ -132,7 +135,8 @@ final class NoteStore {
             let result: Bool = switch sortBy {
             case .name:
                 a.title.localizedCaseInsensitiveCompare(b.title) == .orderedAscending
-            case .dateModified:
+            case .dateModified, .manual:
+                // Manual order applies to folders only; notes keep date-modified.
                 a.modifiedAt < b.modifiedAt
             case .dateCreated:
                 a.createdAt < b.createdAt
@@ -142,26 +146,98 @@ final class NoteStore {
     }
 
     func sortedFolders(_ folders: [Folder], by sortBy: AppSettings.SortBy, ascending: Bool) -> [Folder] {
-        folders.sorted { a, b in
-            let result: Bool = switch sortBy {
-            case .name:
-                a.name.localizedCaseInsensitiveCompare(b.name) == .orderedAscending
-            case .dateModified:
-                // nil dates (empty folders) sort to end
-                switch (a.latestModifiedAt, b.latestModifiedAt) {
-                case let (aDate?, bDate?): aDate < bDate
-                case (nil, _): false
-                case (_, nil): true
+        switch sortBy {
+        case .manual:
+            manuallyOrdered(folders)
+        case .name, .dateModified, .dateCreated:
+            folders.sorted { a, b in
+                let result: Bool = switch sortBy {
+                case .name:
+                    a.name.localizedCaseInsensitiveCompare(b.name) == .orderedAscending
+                case .dateModified:
+                    // nil dates (empty folders) sort to end
+                    switch (a.latestModifiedAt, b.latestModifiedAt) {
+                    case let (aDate?, bDate?): aDate < bDate
+                    case (nil, _): false
+                    case (_, nil): true
+                    }
+                case .dateCreated:
+                    switch (a.earliestCreatedAt, b.earliestCreatedAt) {
+                    case let (aDate?, bDate?): aDate < bDate
+                    case (nil, _): false
+                    case (_, nil): true
+                    }
+                case .manual:
+                    false // unreachable — handled above
                 }
-            case .dateCreated:
-                switch (a.earliestCreatedAt, b.earliestCreatedAt) {
-                case let (aDate?, bDate?): aDate < bDate
-                case (nil, _): false
-                case (_, nil): true
-                }
+                return ascending ? result : !result
             }
-            return ascending ? result : !result
         }
+    }
+
+    /// Apply persisted sibling order. Unknown paths append at the end (name tiebreak).
+    private func manuallyOrdered(_ folders: [Folder]) -> [Folder] {
+        guard !folders.isEmpty else { return folders }
+        // All inputs must share a parent for a coherent order list.
+        let parent = folders[0].parentPath
+        let stored = SidecarStore.shared.folderOrder(forParent: parent)
+        var remaining = Dictionary(uniqueKeysWithValues: folders.map { ($0.name, $0) })
+        var result: [Folder] = []
+        for path in stored {
+            if let folder = remaining.removeValue(forKey: path) {
+                result.append(folder)
+            }
+        }
+        let leftovers = remaining.values.sorted {
+            $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
+        }
+        return result + leftovers
+    }
+
+    /// Reorder `path` among its siblings so it sits before `beforePath`
+    /// (`nil` = move to end). Switches sort mode to Manual and persists order.
+    func reorderFolder(_ path: String, before beforePath: String?) {
+        guard !path.isEmpty else { return }
+        let parent = (path as NSString).deletingLastPathComponent
+        let parentPath = parent == "." ? "" : parent
+        if let beforePath {
+            let beforeParent = (beforePath as NSString).deletingLastPathComponent
+            let beforeParentPath = beforeParent == "." ? "" : beforeParent
+            guard beforeParentPath == parentPath else { return }
+            guard beforePath != path else { return }
+        }
+
+        let siblings = childFolders(of: parentPath).map(\.name)
+        guard siblings.contains(path) else { return }
+
+        var order = SidecarStore.shared.folderOrder(forParent: parentPath)
+        // Seed from current visual order when no manual list exists yet.
+        if order.isEmpty {
+            order = sortedFolders(
+                childFolders(of: parentPath),
+                by: AppSettings.shared.sortBy,
+                ascending: AppSettings.shared.sortAscending,
+            ).map(\.name)
+        }
+        // Ensure every live sibling is represented.
+        for name in siblings where !order.contains(name) {
+            order.append(name)
+        }
+        order.removeAll { !siblings.contains($0) }
+
+        guard let from = order.firstIndex(of: path) else { return }
+        order.remove(at: from)
+        if let beforePath, let to = order.firstIndex(of: beforePath) {
+            order.insert(path, at: to)
+        } else {
+            order.append(path)
+        }
+
+        SidecarStore.shared.setFolderOrder(order, forParent: parentPath)
+        try? SidecarStore.shared.save()
+        AppSettings.shared.sortBy = .manual
+        folderOrderEpoch &+= 1
+        Log.storage.info("[NoteStore] reorderFolder '\(path, privacy: .public)' before '\(beforePath ?? "end", privacy: .public)'")
     }
 
     // MARK: - Animated Navigation
@@ -1066,6 +1142,8 @@ final class NoteStore {
         // Remove trashed folder and all sub-paths from cache
         let oldPrefix = name + "/"
         diskFolderNames = diskFolderNames.filter { $0 != name && !$0.hasPrefix(oldPrefix) }
+        SidecarStore.shared.removeFolderFromOrder(path: name)
+        try? SidecarStore.shared.save()
         refreshFolders()
     }
 
@@ -1186,6 +1264,13 @@ final class NoteStore {
         do {
             try FileStorage.ensureFolderExists(fullPath)
             diskFolderNames.insert(fullPath)
+            // Append to manual order so new folders land at the end in Manual mode.
+            var order = SidecarStore.shared.folderOrder(forParent: parent)
+            if !order.contains(fullPath) {
+                order.append(fullPath)
+                SidecarStore.shared.setFolderOrder(order, forParent: parent)
+                try? SidecarStore.shared.save()
+            }
             refreshFolders()
         } catch {
             Log.storage.error("[NoteStore] createFolder failed — \(error)")
@@ -1227,6 +1312,7 @@ final class NoteStore {
             })
             updateSidecarPaths(for: notes)
             SidecarStore.shared.renameFolderEntries(from: oldName, to: newFullPath)
+            SidecarStore.shared.renameFolderOrder(from: oldName, to: newFullPath)
             try? SidecarStore.shared.save()
             refreshFolders()
         } catch {
@@ -1354,6 +1440,7 @@ final class NoteStore {
             })
             updateSidecarPaths(for: notes)
             SidecarStore.shared.renameFolderEntries(from: name, to: newFullPath)
+            SidecarStore.shared.renameFolderOrder(from: name, to: newFullPath)
             try? SidecarStore.shared.save()
             refreshFolders()
         } catch {
